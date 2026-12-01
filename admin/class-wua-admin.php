@@ -168,6 +168,20 @@ class WUA_Admin {
 	}
 
 	/**
+	 * Orden pedido en la URL, validado contra una lista blanca.
+	 *
+	 * @param string[] $allowed Valores admitidos de orderby.
+	 * @param string   $default Valor por defecto.
+	 * @return array{0: string, 1: string} [orderby, asc|desc]
+	 */
+	private static function sort_params( array $allowed, $default ) {
+		$by  = self::param( 'orderby', $default );
+		$by  = in_array( $by, $allowed, true ) ? $by : $default;
+		$dir = 'asc' === self::param( 'order' ) ? 'asc' : 'desc';
+		return array( $by, $dir );
+	}
+
+	/**
 	 * URL de la página actual con parámetros cambiados.
 	 *
 	 * @param array $args Parámetros.
@@ -175,11 +189,12 @@ class WUA_Admin {
 	 */
 	private static function url( array $args ) {
 		$keep = array();
-		foreach ( array( 'page', 'from', 'to', 'days', 'type', 'device', 's', 'user' ) as $k ) {
-			if ( '' !== self::param( $k ) ) {
-				$keep[ $k ] = self::param( $k );
+		foreach ( array( 'page', 'from', 'to', 'days', 'type', 'device', 's', 'user', 'label', 'page_url', 'orderby', 'order', 'url' ) as $k ) {
+			if ( isset( $_GET[ $k ] ) && '' !== $_GET[ $k ] ) {
+				$keep[ $k ] = rawurlencode( (string) wp_unslash( $_GET[ $k ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- se codifica para la URL.
 			}
 		}
+		// add_query_arg no codifica los valores: los nuevos llegan ya codificados o son seguros.
 		return add_query_arg( array_merge( $keep, $args ), admin_url( 'admin.php' ) );
 	}
 
@@ -197,6 +212,11 @@ class WUA_Admin {
 
 		echo '<form method="get" class="wua-filters">';
 		echo '<input type="hidden" name="page" value="' . esc_attr( $page ) . '">';
+		foreach ( array( 'orderby', 'order' ) as $k ) {
+			if ( '' !== self::param( $k ) ) {
+				echo '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( self::param( $k ) ) . '">';
+			}
+		}
 		echo '<label>' . esc_html__( 'Desde', 'wp-user-analyse' ) . ' <input type="date" name="from" value="' . esc_attr( $r->from ) . '"></label> ';
 		echo '<label>' . esc_html__( 'Hasta', 'wp-user-analyse' ) . ' <input type="date" name="to" value="' . esc_attr( $r->to ) . '"></label> ';
 
@@ -237,7 +257,7 @@ class WUA_Admin {
 		echo ' <span class="wua-presets">';
 		foreach ( array( 7, 30, 90, 365 ) as $days ) {
 			/* translators: %d: número de días. */
-			echo '<a href="' . esc_url( add_query_arg( array( 'page' => $page, 'days' => $days ), admin_url( 'admin.php' ) ) ) . '">' . esc_html( sprintf( __( '%d días', 'wp-user-analyse' ), $days ) ) . '</a> ';
+			echo '<a href="' . esc_url( self::url( array( 'days' => $days, 'from' => false, 'to' => false, 'paged' => false ) ) ) . '">' . esc_html( sprintf( __( '%d días', 'wp-user-analyse' ), $days ) ) . '</a> ';
 		}
 		echo '</span>';
 
@@ -249,8 +269,10 @@ class WUA_Admin {
 						'report' => $options['export'],
 						'from'   => $r->from,
 						'to'     => $r->to,
-						'type'   => self::user_type(),
-						's'      => self::param( 's' ),
+						'type'    => self::user_type(),
+						's'       => self::param( 's' ),
+						'orderby' => self::param( 'orderby' ),
+						'order'   => self::param( 'order' ),
 					),
 					admin_url( 'admin-post.php' )
 				),
@@ -310,20 +332,38 @@ class WUA_Admin {
 	 * Tabla genérica.
 	 *
 	 * @param array    $columns Clave => título.
-	 * @param array    $rows    Filas ya formateadas (HTML seguro por celda).
-	 * @param string   $empty   Texto si no hay filas.
+	 * @param array    $rows    Filas ya formateadas (HTML seguro por celda). La clave
+	 *                          opcional _href hace clicable toda la fila.
+	 * @param string   $empty    Texto si no hay filas.
+	 * @param array    $sortable Columnas ordenables: clave de columna => valor de orderby.
+	 * @param string   $default  Orden por defecto (valor de orderby).
 	 */
-	private function table( array $columns, array $rows, $empty = '' ) {
+	private function table( array $columns, array $rows, $empty = '', array $sortable = array(), $default = '' ) {
+		list( $current, $dir ) = $sortable ? self::sort_params( array_values( $sortable ), $default ) : array( '', '' );
 		echo '<table class="widefat striped wua-table"><thead><tr>';
-		foreach ( $columns as $label ) {
-			echo '<th>' . esc_html( $label ) . '</th>';
+		foreach ( $columns as $key => $label ) {
+			if ( ! isset( $sortable[ $key ] ) ) {
+				echo '<th>' . esc_html( $label ) . '</th>';
+				continue;
+			}
+			$by     = $sortable[ $key ];
+			$active = $by === $current;
+			// Primer clic en una columna: de mayor a menor. Si ya está activa, invierte.
+			$next  = $active && 'desc' === $dir ? 'asc' : 'desc';
+			$arrow = $active ? ( 'desc' === $dir ? ' ▼' : ' ▲' ) : ' <span class="wua-sort-idle">↕</span>';
+			$url   = self::url( array( 'orderby' => $by, 'order' => $next, 'paged' => false ) );
+			echo '<th class="wua-sortable' . ( $active ? ' wua-sorted' : '' ) . '" aria-sort="' . esc_attr( $active ? ( 'desc' === $dir ? 'descending' : 'ascending' ) : 'none' ) . '"><a href="' . esc_url( $url ) . '">' . esc_html( $label ) . wp_kses_post( $arrow ) . '</a></th>';
 		}
 		echo '</tr></thead><tbody>';
 		if ( ! $rows ) {
 			echo '<tr><td colspan="' . count( $columns ) . '">' . esc_html( $empty ? $empty : __( 'No hay datos en este periodo.', 'wp-user-analyse' ) ) . '</td></tr>';
 		}
 		foreach ( $rows as $row ) {
-			echo '<tr>';
+			if ( ! empty( $row['_href'] ) ) {
+				echo '<tr class="wua-row-link" data-href="' . esc_url( $row['_href'] ) . '" tabindex="0">';
+			} else {
+				echo '<tr>';
+			}
 			foreach ( array_keys( $columns ) as $key ) {
 				echo '<td>' . wp_kses_post( isset( $row[ $key ] ) ? $row[ $key ] : '' ) . '</td>';
 			}
@@ -358,6 +398,19 @@ class WUA_Admin {
 	private static function session_link( $session_id, $text ) {
 		$url = add_query_arg( array( 'page' => 'wua-sessions', 'session' => (int) $session_id ), admin_url( 'admin.php' ) );
 		return '<a href="' . esc_url( $url ) . '">' . esc_html( $text ) . '</a>';
+	}
+
+	/**
+	 * Etiqueta para sesiones anónimas atribuidas después al usuario.
+	 *
+	 * @param array $s Fila de sesión.
+	 * @return string
+	 */
+	private static function merged_tag( array $s ) {
+		if ( empty( $s['merged'] ) ) {
+			return '';
+		}
+		return '<br><span class="wua-tag wua-tag-merged" title="' . esc_attr__( 'Visita hecha sin sesión iniciada desde el mismo navegador, antes del alta o del acceso. Se atribuye al usuario por la cookie de visitante.', 'wp-user-analyse' ) . '">' . esc_html__( 'Anónima, previa al acceso', 'wp-user-analyse' ) . '</span>';
 	}
 
 	/**
@@ -429,8 +482,10 @@ class WUA_Admin {
 		echo '<div class="wua-panel"><h2>' . esc_html__( 'Páginas más vistas', 'wp-user-analyse' ) . '</h2>';
 		$rows = array();
 		foreach ( $r->top_pages( 'all', 10 ) as $p ) {
+			$href   = self::page_detail_url( $p['url'] );
 			$rows[] = array(
-				'url'   => self::page_link( $p['url'], $p['title'] ),
+				'_href' => $href,
+				'url'   => self::page_cell( $p['url'], $p['title'], $href ),
 				'views' => self::num( $p['views'] ),
 				'time'  => self::duration( $p['avg_seconds'] ),
 			);
@@ -446,8 +501,10 @@ class WUA_Admin {
 		echo '</div><div class="wua-panel"><h2>' . esc_html__( 'Botones y enlaces más pulsados', 'wp-user-analyse' ) . '</h2>';
 		$rows = array();
 		foreach ( $r->top_clicks( 'all', 10 ) as $c ) {
+			$href   = self::click_detail_url( $c['label'], $c['page_url'] );
 			$rows[] = array(
-				'label'  => '<strong>' . esc_html( '' !== $c['label'] ? $c['label'] : '(sin texto)' ) . '</strong><br><span class="wua-muted">' . esc_html( $c['page_url'] ) . '</span>',
+				'_href'  => $href,
+				'label'  => '<a href="' . esc_url( $href ) . '"><strong>' . esc_html( '' !== $c['label'] ? $c['label'] : __( '(sin texto)', 'wp-user-analyse' ) ) . '</strong></a><br><span class="wua-muted wua-ellipsis">' . esc_html( $c['page_url'] ) . '</span>',
 				'clicks' => self::num( $c['clicks'] ),
 			);
 		}
@@ -467,6 +524,10 @@ class WUA_Admin {
 	 */
 	public function page_pages() {
 		$this->guard();
+		if ( isset( $_GET['url'] ) ) {
+			$this->page_page_detail();
+			return;
+		}
 		$r = WUA_Reports::from_request();
 		$this->header(
 			__( 'Páginas visitadas', 'wp-user-analyse' ),
@@ -476,11 +537,14 @@ class WUA_Admin {
 				'export'    => 'pages',
 			)
 		);
+		echo '<p class="description">' . esc_html__( 'Pulsa en una fila para ver qué usuarios visitaron la página. El icono ↗ abre la página en la web.', 'wp-user-analyse' ) . '</p>';
 		$data = $r->top_pages( self::user_type(), self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE );
 		$rows = array();
 		foreach ( $data as $p ) {
+			$href   = self::page_detail_url( $p['url'] );
 			$rows[] = array(
-				'url'      => self::page_link( $p['url'], $p['title'] ),
+				'_href'    => $href,
+				'url'      => self::page_cell( $p['url'], $p['title'], $href ),
 				'views'    => self::num( $p['views'] ),
 				'visitors' => self::num( $p['visitors'] ),
 				'users'    => self::num( $p['users'] ),
@@ -504,10 +568,106 @@ class WUA_Admin {
 	}
 
 	/**
+	 * URL del detalle de una página, conservando el periodo.
+	 *
+	 * @param string $path Ruta.
+	 * @return string
+	 */
+	private static function page_detail_url( $path ) {
+		return add_query_arg(
+			array(
+				'page'    => 'wua-pages',
+				'url'     => rawurlencode( $path ),
+				'paged'   => false,
+				'type'    => false,
+				'orderby' => false,
+				'order'   => false,
+			),
+			self::url( array() )
+		);
+	}
+
+	/**
+	 * Celda de página: ruta (enlace al detalle), título y enlace externo.
+	 *
+	 * @param string $path  Ruta.
+	 * @param string $title Título.
+	 * @param string $href  Enlace al detalle.
+	 * @return string
+	 */
+	private static function page_cell( $path, $title, $href ) {
+		$out  = '<a href="' . esc_url( $href ) . '"><strong class="wua-ellipsis">' . esc_html( $path ) . '</strong></a>';
+		$out .= ' <a class="wua-external" href="' . esc_url( home_url( $path ) ) . '" target="_blank" rel="noopener" title="' . esc_attr__( 'Abrir la página en la web', 'wp-user-analyse' ) . '">↗</a>';
+		if ( '' !== (string) $title ) {
+			$out .= '<br><span class="wua-muted wua-ellipsis">' . esc_html( $title ) . '</span>';
+		}
+		return $out;
+	}
+
+	/**
+	 * Detalle de una página: qué usuarios la visitaron.
+	 */
+	private function page_page_detail() {
+		// Sin sanear: se compara tal cual con lo guardado (consulta preparada) y se escapa al mostrar.
+		$path = isset( $_GET['url'] ) ? (string) wp_unslash( $_GET['url'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$r    = WUA_Reports::from_request();
+
+		$this->header(
+			/* translators: %s: ruta de la página. */
+			sprintf( __( 'Quién ha visitado %s', 'wp-user-analyse' ), $path ),
+			$r,
+			array( 'extra_hidden' => array( 'url' => $path ) )
+		);
+
+		$back = add_query_arg( array( 'page' => 'wua-pages', 'url' => false, 'paged' => false ), self::url( array() ) );
+		echo '<p><a href="' . esc_url( $back ) . '">&larr; ' . esc_html__( 'Volver a páginas', 'wp-user-analyse' ) . '</a> · ' . wp_kses_post( self::page_link( $path ) ) . '</p>';
+
+		$anon = $r->page_anonymous( $path );
+		if ( $anon['views'] > 0 ) {
+			$views    = sprintf( /* translators: %s: número de vistas. */ _n( '%s vista', '%s vistas', $anon['views'], 'wp-user-analyse' ), self::num( $anon['views'] ) );
+			$visitors = sprintf( /* translators: %s: número de visitantes. */ _n( '%s visitante anónimo', '%s visitantes anónimos', $anon['visitors'], 'wp-user-analyse' ), self::num( $anon['visitors'] ) );
+			/* translators: 1: vistas, 2: visitantes. */
+			echo '<p>' . esc_html( sprintf( __( 'Además, %1$s de %2$s.', 'wp-user-analyse' ), $views, $visitors ) ) . '</p>';
+		}
+
+		$data = $r->page_users( $path, self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE );
+		$rows = array();
+		foreach ( $data as $u ) {
+			$rows[] = array(
+				'_href'  => add_query_arg( array( 'page' => 'wua-users', 'user' => (int) $u['user_id'] ), admin_url( 'admin.php' ) ),
+				'user'   => self::user_link( $u['user_id'], $u['display_name'], $u['user_email'] ),
+				'views'  => self::num( $u['views'] ),
+				'time'   => self::duration( $u['seconds'] ),
+				'scroll' => (int) $u['max_scroll'] . ' %',
+				'first'  => self::date( $u['first_view'] ),
+				'last'   => self::date( $u['last_view'] ),
+			);
+		}
+		$this->table(
+			array(
+				'user'   => __( 'Usuario', 'wp-user-analyse' ),
+				'views'  => __( 'Vistas', 'wp-user-analyse' ),
+				'time'   => __( 'Tiempo activo total', 'wp-user-analyse' ),
+				'scroll' => __( 'Scroll máximo', 'wp-user-analyse' ),
+				'first'  => __( 'Primera visita', 'wp-user-analyse' ),
+				'last'   => __( 'Última visita', 'wp-user-analyse' ),
+			),
+			$rows,
+			__( 'Ningún usuario registrado visitó esta página en el periodo.', 'wp-user-analyse' )
+		);
+		$this->pagination( count( $data ) );
+		$this->footer();
+	}
+
+	/**
 	 * Clics.
 	 */
 	public function page_clicks() {
 		$this->guard();
+		if ( isset( $_GET['label'] ) ) {
+			$this->page_click_detail();
+			return;
+		}
 		$r = WUA_Reports::from_request();
 		$this->header(
 			__( 'Clics en botones y enlaces', 'wp-user-analyse' ),
@@ -517,17 +677,19 @@ class WUA_Admin {
 				'export'    => 'clicks',
 			)
 		);
-		echo '<p class="description">' . wp_kses_post( __( 'Para dar un nombre fijo a un botón, añade el atributo <code>data-wua-track="Nombre"</code> en su HTML.', 'wp-user-analyse' ) ) . '</p>';
-		$data = $r->top_clicks( self::user_type(), self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE );
+		echo '<p class="description">' . wp_kses_post( __( 'Pulsa en una fila para ver qué usuarios hicieron clic. Para dar un nombre fijo a un botón, añade el atributo <code>data-wua-track="Nombre"</code> en su HTML.', 'wp-user-analyse' ) ) . '</p>';
+		list( $orderby, $order ) = self::sort_params( array( 'clicks', 'visitors', 'users' ), 'clicks' );
+		$data = $r->top_clicks( self::user_type(), self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE, $orderby, $order );
 		$rows = array();
 		foreach ( $data as $c ) {
+			$href   = self::click_detail_url( $c['label'], $c['page_url'] );
 			$rows[] = array(
-				'label'    => '<strong>' . esc_html( '' !== $c['label'] ? $c['label'] : __( '(sin texto)', 'wp-user-analyse' ) ) . '</strong>' . ( $c['target_url'] ? '<br><span class="wua-muted">→ ' . esc_html( $c['target_url'] ) . '</span>' : '' ),
-				'page'     => esc_html( $c['page_url'] ),
+				'_href'    => $href,
+				'label'    => self::click_label( $c, $href ),
+				'page'     => '<span class="wua-ellipsis">' . esc_html( $c['page_url'] ) . '</span>',
 				'clicks'   => self::num( $c['clicks'] ),
 				'visitors' => self::num( $c['visitors'] ),
 				'users'    => self::num( $c['users'] ),
-				'selector' => '<code class="wua-selector">' . esc_html( $c['selector'] ) . '</code>',
 			);
 		}
 		$this->table(
@@ -537,9 +699,114 @@ class WUA_Admin {
 				'clicks'   => __( 'Clics', 'wp-user-analyse' ),
 				'visitors' => __( 'Visitantes', 'wp-user-analyse' ),
 				'users'    => __( 'Usuarios registrados', 'wp-user-analyse' ),
-				'selector' => __( 'Selector', 'wp-user-analyse' ),
 			),
-			$rows
+			$rows,
+			'',
+			array(
+				'clicks'   => 'clicks',
+				'visitors' => 'visitors',
+				'users'    => 'users',
+			),
+			'clicks'
+		);
+		$this->pagination( count( $data ) );
+		$this->footer();
+	}
+
+	/**
+	 * URL del detalle de un elemento pulsado, conservando el periodo.
+	 *
+	 * @param string $label    Texto del elemento.
+	 * @param string $page_url Página donde está.
+	 * @return string
+	 */
+	private static function click_detail_url( $label, $page_url ) {
+		return add_query_arg(
+			array(
+				'page'     => 'wua-clicks',
+				'label'    => rawurlencode( $label ),
+				'page_url' => rawurlencode( $page_url ),
+				'paged'    => false,
+				'type'     => false,
+				'orderby'  => false,
+				'order'    => false,
+			),
+			self::url( array() )
+		);
+	}
+
+	/**
+	 * Celda con el nombre del elemento (enlace al detalle) y su destino abreviado.
+	 *
+	 * @param array  $c    Fila del informe.
+	 * @param string $href Enlace al detalle.
+	 * @return string
+	 */
+	private static function click_label( array $c, $href ) {
+		$name = '' !== $c['label'] ? $c['label'] : __( '(sin texto)', 'wp-user-analyse' );
+		$out  = '<a href="' . esc_url( $href ) . '"><strong>' . esc_html( $name ) . '</strong></a>';
+		if ( ! empty( $c['target_url'] ) ) {
+			$target = (string) wp_parse_url( $c['target_url'], PHP_URL_PATH );
+			$host   = (string) wp_parse_url( $c['target_url'], PHP_URL_HOST );
+			$home   = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+			$short  = ( $host && $host !== $home ? $host : '' ) . ( '' !== $target ? $target : '/' );
+			$out   .= '<br><span class="wua-muted wua-ellipsis" title="' . esc_attr( $c['target_url'] ) . '">→ ' . esc_html( $short ) . '</span>';
+		}
+		return $out;
+	}
+
+	/**
+	 * Detalle de un elemento: quién hizo clic.
+	 */
+	private function page_click_detail() {
+		// Sin sanear: se compara tal cual con lo guardado (consultas preparadas) y se escapa al mostrar.
+		$label    = isset( $_GET['label'] ) ? (string) wp_unslash( $_GET['label'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$page_url = isset( $_GET['page_url'] ) ? (string) wp_unslash( $_GET['page_url'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$r        = WUA_Reports::from_request();
+
+		$this->header(
+			/* translators: %s: texto del botón o enlace. */
+			sprintf( __( 'Quién ha pulsado «%s»', 'wp-user-analyse' ), '' !== $label ? $label : __( '(sin texto)', 'wp-user-analyse' ) ),
+			$r,
+			array(
+				'extra_hidden' => array(
+					'label'    => $label,
+					'page_url' => $page_url,
+				),
+			)
+		);
+
+		$back = add_query_arg( array( 'page' => 'wua-clicks', 'label' => false, 'page_url' => false, 'paged' => false ), self::url( array() ) );
+		echo '<p><a href="' . esc_url( $back ) . '">&larr; ' . esc_html__( 'Volver a clics', 'wp-user-analyse' ) . '</a> · ' . esc_html__( 'Página:', 'wp-user-analyse' ) . ' ' . wp_kses_post( self::page_link( $page_url ) ) . '</p>';
+
+		$anon = $r->click_anonymous( $label, $page_url );
+		if ( (int) $anon['clicks'] > 0 ) {
+			$clicks   = sprintf( /* translators: %s: número de clics. */ _n( '%s clic', '%s clics', $anon['clicks'], 'wp-user-analyse' ), self::num( $anon['clicks'] ) );
+			$visitors = sprintf( /* translators: %s: número de visitantes. */ _n( '%s visitante anónimo', '%s visitantes anónimos', $anon['visitors'], 'wp-user-analyse' ), self::num( $anon['visitors'] ) );
+			/* translators: 1: clics, 2: visitantes. */
+			echo '<p>' . esc_html( sprintf( __( 'Además, %1$s de %2$s.', 'wp-user-analyse' ), $clicks, $visitors ) ) . '</p>';
+		}
+
+		$data = $r->click_users( $label, $page_url, self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE );
+		$rows = array();
+		foreach ( $data as $u ) {
+			$rows[] = array(
+				'_href'  => add_query_arg( array( 'page' => 'wua-users', 'user' => (int) $u['user_id'] ), admin_url( 'admin.php' ) ),
+				'user'   => self::user_link( $u['user_id'], $u['display_name'], $u['user_email'] ),
+				'clicks' => self::num( $u['clicks'] ),
+				'first'  => self::date( $u['first_click'] ),
+				'last'   => self::date( $u['last_click'] ),
+			);
+		}
+		$this->table(
+			array(
+				'user'   => __( 'Usuario', 'wp-user-analyse' ),
+				'clicks' => __( 'Clics', 'wp-user-analyse' ),
+				'first'  => __( 'Primer clic', 'wp-user-analyse' ),
+				'last'   => __( 'Último clic', 'wp-user-analyse' ),
+			),
+			$rows,
+			__( 'Ningún usuario registrado pulsó este elemento en el periodo.', 'wp-user-analyse' )
 		);
 		$this->pagination( count( $data ) );
 		$this->footer();
@@ -620,7 +887,7 @@ class WUA_Admin {
 		$rows     = array();
 		foreach ( $sessions as $s ) {
 			$rows[] = array(
-				'start'  => self::session_link( $s['id'], self::date( $s['started_at'] ) ),
+				'start'  => self::session_link( $s['id'], self::date( $s['started_at'] ) ) . self::merged_tag( $s ),
 				'time'   => self::duration( $s['active_seconds'] ),
 				'pages'  => self::num( $s['pageviews'] ),
 				'clicks' => self::num( $s['clicks'] ),
@@ -706,7 +973,7 @@ class WUA_Admin {
 		$rows = array();
 		foreach ( $data as $s ) {
 			$rows[] = array(
-				'start'  => self::session_link( $s['id'], self::date( $s['started_at'] ) ),
+				'start'  => self::session_link( $s['id'], self::date( $s['started_at'] ) ) . self::merged_tag( $s ),
 				'user'   => self::user_link( $s['user_id'], (string) $s['display_name'], (string) $s['user_email'] ),
 				'time'   => self::duration( $s['active_seconds'] ),
 				'pages'  => self::num( $s['pageviews'] ),
@@ -748,7 +1015,7 @@ class WUA_Admin {
 		$s = $d['session'];
 		echo '<div class="wrap wua-wrap"><h1>' . esc_html__( 'Recorrido de la sesión', 'wp-user-analyse' ) . '</h1>';
 		echo '<p><a href="' . esc_url( admin_url( 'admin.php?page=wua-sessions' ) ) . '">&larr; ' . esc_html__( 'Volver a sesiones', 'wp-user-analyse' ) . '</a></p>';
-		echo '<p>' . wp_kses_post( self::user_link( $s['user_id'], (string) $s['display_name'], (string) $s['user_email'] ) ) . '</p>';
+		echo '<p>' . wp_kses_post( self::user_link( $s['user_id'], (string) $s['display_name'], (string) $s['user_email'] ) . self::merged_tag( $s ) ) . '</p>';
 		echo '<p>' . esc_html( self::date( $s['started_at'] ) ) . ' · ' . esc_html( self::duration( $s['active_seconds'] ) ) . ' ' . esc_html__( 'de tiempo activo', 'wp-user-analyse' ) . ' · ' . esc_html( $s['device'] );
 		if ( $s['referrer'] || $s['utm_source'] ) {
 			echo ' · ' . esc_html__( 'Origen:', 'wp-user-analyse' ) . ' ' . esc_html( trim( $s['utm_source'] . ' ' . $s['utm_medium'] . ' ' . $s['utm_campaign'] . ' ' . $s['referrer'] ) );
@@ -824,7 +1091,7 @@ class WUA_Admin {
 
 		echo '<div class="wua-heatmap-layout"><div class="wua-heatmap-pages"><h2>' . esc_html__( 'Páginas', 'wp-user-analyse' ) . '</h2><ul>';
 		foreach ( $pages as $p ) {
-			$link = self::url( array( 'url' => $p['url'], 'device' => $device ) );
+			$link = self::url( array( 'url' => rawurlencode( $p['url'] ), 'device' => $device ) );
 			echo '<li' . ( $p['url'] === $url ? ' class="current"' : '' ) . '><a href="' . esc_url( $link ) . '">' . esc_html( $p['url'] ) . '</a> <span class="wua-muted">' . esc_html( self::num( $p['points'] ) ) . '</span></li>';
 		}
 		echo '</ul></div>';
@@ -911,6 +1178,8 @@ class WUA_Admin {
 		$this->field_textarea( __( 'Rutas excluidas', 'wp-user-analyse' ), 'excluded_paths', $s, __( 'Una por línea, por prefijo, por ejemplo /mi-cuenta/', 'wp-user-analyse' ) );
 		$this->field_check( __( 'Do Not Track', 'wp-user-analyse' ), 'respect_dnt', $s, __( 'No registrar navegadores con Do Not Track activado', 'wp-user-analyse' ) );
 		$this->field_number( __( 'Fin de sesión por inactividad (minutos)', 'wp-user-analyse' ), 'session_timeout', $s, 5, 240 );
+		$this->field_check( __( 'Historial previo al alta', 'wp-user-analyse' ), 'merge_history', $s, __( 'Atribuir al usuario sus visitas anónimas anteriores desde el mismo navegador', 'wp-user-analyse' ) );
+		$this->field_number( __( 'Ventana del historial previo (días)', 'wp-user-analyse' ), 'merge_window', $s, 0, 3650, __( 'Solo se atribuyen las visitas anónimas de los últimos N días. 0 = sin límite. Nunca se atribuyen si el navegador ya estaba vinculado a otro usuario.', 'wp-user-analyse' ) );
 		$this->field_number( __( 'Retención de sesiones y páginas (días)', 'wp-user-analyse' ), 'retention_days', $s, 30, 3650 );
 		$this->field_number( __( 'Retención de clics y eventos (días)', 'wp-user-analyse' ), 'events_retention', $s, 7, 3650 );
 		$this->field_number( __( 'Retención del mapa de calor (días)', 'wp-user-analyse' ), 'heatmap_retention', $s, 7, 3650 );
@@ -1012,7 +1281,8 @@ class WUA_Admin {
 				$rows = $r->top_pages( $type, $max );
 				break;
 			case 'clicks':
-				$rows = $r->top_clicks( $type, $max );
+				list( $orderby, $order ) = self::sort_params( array( 'clicks', 'visitors', 'users' ), 'clicks' );
+				$rows = $r->top_clicks( $type, $max, 0, $orderby, $order );
 				break;
 			case 'users':
 				$rows = $r->users( self::param( 's' ), $max );

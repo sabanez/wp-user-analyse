@@ -242,17 +242,42 @@ class WUA_Store {
 	}
 
 	/**
-	 * Vincula un visitante a un usuario y le atribuye su historial anónimo.
+	 * Vincula un visitante a un usuario y, si procede, le atribuye su historial anónimo.
 	 *
-	 * @param int $visitor_id Visitante.
-	 * @param int $user_id    Usuario.
+	 * El historial anónimo solo se fusiona si:
+	 * - la fusión está activada en Ajustes;
+	 * - el navegador no estaba ya vinculado a otro usuario (equipo compartido:
+	 *   sus visitas anónimas podrían ser de otra persona);
+	 * - las visitas están dentro de la ventana configurada (por defecto, 30 días
+	 *   antes del alta o del acceso).
+	 *
+	 * @param int $visitor_id   Visitante.
+	 * @param int $user_id      Usuario.
+	 * @param int $prev_user_id Usuario al que estaba vinculado el visitante antes (0 si ninguno).
 	 */
-	public static function link_visitor_to_user( $visitor_id, $user_id ) {
+	public static function link_visitor_to_user( $visitor_id, $user_id, $prev_user_id = 0 ) {
 		global $wpdb;
 		$t = WUA_Installer::tables();
 		$wpdb->query( $wpdb->prepare( "UPDATE {$t['visitors']} SET user_id = %d WHERE id = %d", $user_id, $visitor_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		foreach ( array( 'sessions', 'pageviews', 'events' ) as $key ) {
-			$wpdb->query( $wpdb->prepare( "UPDATE {$t[ $key ]} SET user_id = %d WHERE visitor_id = %d AND user_id IS NULL", $user_id, $visitor_id ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		if ( (int) $prev_user_id === (int) $user_id ) {
+			return;
+		}
+		if ( ! WUA_Settings::get( 'merge_history' ) || $prev_user_id ) {
+			return;
+		}
+
+		$days   = (int) WUA_Settings::get( 'merge_window' );
+		$cutoff = $days > 0 ? gmdate( 'Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS ) : '1970-01-01 00:00:00';
+		$cols   = array(
+			'sessions'  => 'started_at',
+			'pageviews' => 'viewed_at',
+			'events'    => 'created_at',
+		);
+		foreach ( $cols as $key => $col ) {
+			// Las sesiones fusionadas se marcan para distinguirlas en el panel de las hechas con la sesión iniciada.
+			$extra = 'sessions' === $key ? ', merged = 1' : '';
+			$wpdb->query( $wpdb->prepare( "UPDATE {$t[ $key ]} SET user_id = %d{$extra} WHERE visitor_id = %d AND user_id IS NULL AND {$col} >= %s", $user_id, $visitor_id, $cutoff ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		}
 	}
 

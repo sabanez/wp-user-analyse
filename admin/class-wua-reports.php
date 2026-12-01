@@ -242,22 +242,131 @@ class WUA_Reports {
 	 * @param string $user_type all | anon | registered.
 	 * @param int    $limit     Límite.
 	 * @param int    $offset    Desplazamiento.
+	 * @param string $orderby   clicks | visitors | users.
+	 * @param string $order     asc | desc.
 	 * @return array
 	 */
-	public function top_clicks( $user_type = 'all', $limit = 50, $offset = 0 ) {
+	public function top_clicks( $user_type = 'all', $limit = 50, $offset = 0, $orderby = 'clicks', $order = 'desc' ) {
 		global $wpdb;
+		$orderby = in_array( $orderby, array( 'clicks', 'visitors', 'users' ), true ) ? $orderby : 'clicks';
+		$order   = 'asc' === strtolower( (string) $order ) ? 'ASC' : 'DESC';
 		return $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT label, page_url, MAX(target_url) AS target_url, MAX(selector) AS selector, COUNT(*) AS clicks,
 					COUNT(DISTINCT visitor_id) AS visitors, COUNT(DISTINCT user_id) AS users
 				FROM {$this->t['events']} WHERE type IN ('click','custom') AND created_at >= %s AND created_at < %s" . $this->user_type_sql( $user_type ) . '
-				GROUP BY label, page_url ORDER BY clicks DESC LIMIT %d OFFSET %d',
+				GROUP BY label, page_url ORDER BY ' . $orderby . ' ' . $order . ', clicks DESC, label ASC LIMIT %d OFFSET %d',
 				$this->from_utc,
 				$this->to_utc,
 				$limit,
 				$offset
 			),
 			ARRAY_A
+		);
+	}
+
+	/**
+	 * Usuarios registrados que visitaron una página.
+	 *
+	 * @param string $url    Ruta.
+	 * @param int    $limit  Límite.
+	 * @param int    $offset Desplazamiento.
+	 * @return array
+	 */
+	public function page_users( $url, $limit = 50, $offset = 0 ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT p.user_id, u.display_name, u.user_email, COUNT(*) AS views, SUM(p.active_seconds) AS seconds,
+					MAX(p.max_scroll) AS max_scroll, MIN(p.viewed_at) AS first_view, MAX(p.viewed_at) AS last_view
+				FROM {$this->t['pageviews']} p INNER JOIN {$wpdb->users} u ON u.ID = p.user_id
+				WHERE p.url = %s AND p.viewed_at >= %s AND p.viewed_at < %s
+				GROUP BY p.user_id ORDER BY views DESC, last_view DESC LIMIT %d OFFSET %d",
+				$url,
+				$this->from_utc,
+				$this->to_utc,
+				$limit,
+				$offset
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * Vistas anónimas de una página.
+	 *
+	 * @param string $url Ruta.
+	 * @return array{views: int, visitors: int}
+	 */
+	public function page_anonymous( $url ) {
+		global $wpdb;
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM {$this->t['pageviews']}
+				WHERE user_id IS NULL AND url = %s AND viewed_at >= %s AND viewed_at < %s",
+				$url,
+				$this->from_utc,
+				$this->to_utc
+			),
+			ARRAY_A
+		);
+		return array(
+			'views'    => (int) $row['views'],
+			'visitors' => (int) $row['visitors'],
+		);
+	}
+
+	/**
+	 * Usuarios registrados que pulsaron un elemento concreto.
+	 *
+	 * @param string $label    Texto del elemento.
+	 * @param string $page_url Página.
+	 * @param int    $limit    Límite.
+	 * @param int    $offset   Desplazamiento.
+	 * @return array
+	 */
+	public function click_users( $label, $page_url, $limit = 50, $offset = 0 ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT e.user_id, u.display_name, u.user_email, COUNT(*) AS clicks, MIN(e.created_at) AS first_click, MAX(e.created_at) AS last_click
+				FROM {$this->t['events']} e INNER JOIN {$wpdb->users} u ON u.ID = e.user_id
+				WHERE e.type IN ('click','custom') AND e.label = %s AND e.page_url = %s AND e.created_at >= %s AND e.created_at < %s
+				GROUP BY e.user_id ORDER BY clicks DESC, last_click DESC LIMIT %d OFFSET %d",
+				$label,
+				$page_url,
+				$this->from_utc,
+				$this->to_utc,
+				$limit,
+				$offset
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * Clics anónimos en un elemento concreto.
+	 *
+	 * @param string $label    Texto del elemento.
+	 * @param string $page_url Página.
+	 * @return array{clicks: int, visitors: int}
+	 */
+	public function click_anonymous( $label, $page_url ) {
+		global $wpdb;
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS clicks, COUNT(DISTINCT visitor_id) AS visitors FROM {$this->t['events']}
+				WHERE type IN ('click','custom') AND user_id IS NULL AND label = %s AND page_url = %s AND created_at >= %s AND created_at < %s",
+				$label,
+				$page_url,
+				$this->from_utc,
+				$this->to_utc
+			),
+			ARRAY_A
+		);
+		return array(
+			'clicks'   => (int) $row['clicks'],
+			'visitors' => (int) $row['visitors'],
 		);
 	}
 

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       WP User Analyse
  * Description:       Registra la actividad web de visitantes y usuarios registrados: altas, accesos, páginas vistas, sesiones, tiempo activo, clics y mapa de calor.
- * Version:           0.1.0
+ * Version:           0.1.1
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            Labolife
@@ -16,8 +16,8 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'WUA_VERSION', '0.1.0' );
-define( 'WUA_DB_VERSION', '1' );
+define( 'WUA_VERSION', '0.1.1' );
+define( 'WUA_DB_VERSION', '2' );
 define( 'WUA_FILE', __FILE__ );
 define( 'WUA_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WUA_URL', plugin_dir_url( __FILE__ ) );
