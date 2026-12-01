@@ -189,7 +189,7 @@ class WUA_Admin {
 	 */
 	private static function url( array $args ) {
 		$keep = array();
-		foreach ( array( 'page', 'from', 'to', 'days', 'type', 'device', 's', 'user', 'label', 'page_url', 'orderby', 'order' ) as $k ) {
+		foreach ( array( 'page', 'from', 'to', 'days', 'type', 'device', 's', 'user', 'label', 'page_url', 'orderby', 'order', 'url' ) as $k ) {
 			if ( isset( $_GET[ $k ] ) && '' !== $_GET[ $k ] ) {
 				$keep[ $k ] = rawurlencode( (string) wp_unslash( $_GET[ $k ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- se codifica para la URL.
 			}
@@ -482,8 +482,10 @@ class WUA_Admin {
 		echo '<div class="wua-panel"><h2>' . esc_html__( 'Páginas más vistas', 'wp-user-analyse' ) . '</h2>';
 		$rows = array();
 		foreach ( $r->top_pages( 'all', 10 ) as $p ) {
+			$href   = self::page_detail_url( $p['url'] );
 			$rows[] = array(
-				'url'   => self::page_link( $p['url'], $p['title'] ),
+				'_href' => $href,
+				'url'   => self::page_cell( $p['url'], $p['title'], $href ),
 				'views' => self::num( $p['views'] ),
 				'time'  => self::duration( $p['avg_seconds'] ),
 			);
@@ -522,6 +524,10 @@ class WUA_Admin {
 	 */
 	public function page_pages() {
 		$this->guard();
+		if ( isset( $_GET['url'] ) ) {
+			$this->page_page_detail();
+			return;
+		}
 		$r = WUA_Reports::from_request();
 		$this->header(
 			__( 'Páginas visitadas', 'wp-user-analyse' ),
@@ -531,11 +537,14 @@ class WUA_Admin {
 				'export'    => 'pages',
 			)
 		);
+		echo '<p class="description">' . esc_html__( 'Pulsa en una fila para ver qué usuarios visitaron la página. El icono ↗ abre la página en la web.', 'wp-user-analyse' ) . '</p>';
 		$data = $r->top_pages( self::user_type(), self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE );
 		$rows = array();
 		foreach ( $data as $p ) {
+			$href   = self::page_detail_url( $p['url'] );
 			$rows[] = array(
-				'url'      => self::page_link( $p['url'], $p['title'] ),
+				'_href'    => $href,
+				'url'      => self::page_cell( $p['url'], $p['title'], $href ),
 				'views'    => self::num( $p['views'] ),
 				'visitors' => self::num( $p['visitors'] ),
 				'users'    => self::num( $p['users'] ),
@@ -553,6 +562,98 @@ class WUA_Admin {
 				'scroll'   => __( 'Scroll medio', 'wp-user-analyse' ),
 			),
 			$rows
+		);
+		$this->pagination( count( $data ) );
+		$this->footer();
+	}
+
+	/**
+	 * URL del detalle de una página, conservando el periodo.
+	 *
+	 * @param string $path Ruta.
+	 * @return string
+	 */
+	private static function page_detail_url( $path ) {
+		return add_query_arg(
+			array(
+				'page'    => 'wua-pages',
+				'url'     => rawurlencode( $path ),
+				'paged'   => false,
+				'type'    => false,
+				'orderby' => false,
+				'order'   => false,
+			),
+			self::url( array() )
+		);
+	}
+
+	/**
+	 * Celda de página: ruta (enlace al detalle), título y enlace externo.
+	 *
+	 * @param string $path  Ruta.
+	 * @param string $title Título.
+	 * @param string $href  Enlace al detalle.
+	 * @return string
+	 */
+	private static function page_cell( $path, $title, $href ) {
+		$out  = '<a href="' . esc_url( $href ) . '"><strong class="wua-ellipsis">' . esc_html( $path ) . '</strong></a>';
+		$out .= ' <a class="wua-external" href="' . esc_url( home_url( $path ) ) . '" target="_blank" rel="noopener" title="' . esc_attr__( 'Abrir la página en la web', 'wp-user-analyse' ) . '">↗</a>';
+		if ( '' !== (string) $title ) {
+			$out .= '<br><span class="wua-muted wua-ellipsis">' . esc_html( $title ) . '</span>';
+		}
+		return $out;
+	}
+
+	/**
+	 * Detalle de una página: qué usuarios la visitaron.
+	 */
+	private function page_page_detail() {
+		// Sin sanear: se compara tal cual con lo guardado (consulta preparada) y se escapa al mostrar.
+		$path = isset( $_GET['url'] ) ? (string) wp_unslash( $_GET['url'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$r    = WUA_Reports::from_request();
+
+		$this->header(
+			/* translators: %s: ruta de la página. */
+			sprintf( __( 'Quién ha visitado %s', 'wp-user-analyse' ), $path ),
+			$r,
+			array( 'extra_hidden' => array( 'url' => $path ) )
+		);
+
+		$back = add_query_arg( array( 'page' => 'wua-pages', 'url' => false, 'paged' => false ), self::url( array() ) );
+		echo '<p><a href="' . esc_url( $back ) . '">&larr; ' . esc_html__( 'Volver a páginas', 'wp-user-analyse' ) . '</a> · ' . wp_kses_post( self::page_link( $path ) ) . '</p>';
+
+		$anon = $r->page_anonymous( $path );
+		if ( $anon['views'] > 0 ) {
+			$views    = sprintf( /* translators: %s: número de vistas. */ _n( '%s vista', '%s vistas', $anon['views'], 'wp-user-analyse' ), self::num( $anon['views'] ) );
+			$visitors = sprintf( /* translators: %s: número de visitantes. */ _n( '%s visitante anónimo', '%s visitantes anónimos', $anon['visitors'], 'wp-user-analyse' ), self::num( $anon['visitors'] ) );
+			/* translators: 1: vistas, 2: visitantes. */
+			echo '<p>' . esc_html( sprintf( __( 'Además, %1$s de %2$s.', 'wp-user-analyse' ), $views, $visitors ) ) . '</p>';
+		}
+
+		$data = $r->page_users( $path, self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE );
+		$rows = array();
+		foreach ( $data as $u ) {
+			$rows[] = array(
+				'_href'  => add_query_arg( array( 'page' => 'wua-users', 'user' => (int) $u['user_id'] ), admin_url( 'admin.php' ) ),
+				'user'   => self::user_link( $u['user_id'], $u['display_name'], $u['user_email'] ),
+				'views'  => self::num( $u['views'] ),
+				'time'   => self::duration( $u['seconds'] ),
+				'scroll' => (int) $u['max_scroll'] . ' %',
+				'first'  => self::date( $u['first_view'] ),
+				'last'   => self::date( $u['last_view'] ),
+			);
+		}
+		$this->table(
+			array(
+				'user'   => __( 'Usuario', 'wp-user-analyse' ),
+				'views'  => __( 'Vistas', 'wp-user-analyse' ),
+				'time'   => __( 'Tiempo activo total', 'wp-user-analyse' ),
+				'scroll' => __( 'Scroll máximo', 'wp-user-analyse' ),
+				'first'  => __( 'Primera visita', 'wp-user-analyse' ),
+				'last'   => __( 'Última visita', 'wp-user-analyse' ),
+			),
+			$rows,
+			__( 'Ningún usuario registrado visitó esta página en el periodo.', 'wp-user-analyse' )
 		);
 		$this->pagination( count( $data ) );
 		$this->footer();

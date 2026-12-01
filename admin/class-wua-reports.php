@@ -266,6 +266,57 @@ class WUA_Reports {
 	}
 
 	/**
+	 * Usuarios registrados que visitaron una página.
+	 *
+	 * @param string $url    Ruta.
+	 * @param int    $limit  Límite.
+	 * @param int    $offset Desplazamiento.
+	 * @return array
+	 */
+	public function page_users( $url, $limit = 50, $offset = 0 ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT p.user_id, u.display_name, u.user_email, COUNT(*) AS views, SUM(p.active_seconds) AS seconds,
+					MAX(p.max_scroll) AS max_scroll, MIN(p.viewed_at) AS first_view, MAX(p.viewed_at) AS last_view
+				FROM {$this->t['pageviews']} p INNER JOIN {$wpdb->users} u ON u.ID = p.user_id
+				WHERE p.url = %s AND p.viewed_at >= %s AND p.viewed_at < %s
+				GROUP BY p.user_id ORDER BY views DESC, last_view DESC LIMIT %d OFFSET %d",
+				$url,
+				$this->from_utc,
+				$this->to_utc,
+				$limit,
+				$offset
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * Vistas anónimas de una página.
+	 *
+	 * @param string $url Ruta.
+	 * @return array{views: int, visitors: int}
+	 */
+	public function page_anonymous( $url ) {
+		global $wpdb;
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM {$this->t['pageviews']}
+				WHERE user_id IS NULL AND url = %s AND viewed_at >= %s AND viewed_at < %s",
+				$url,
+				$this->from_utc,
+				$this->to_utc
+			),
+			ARRAY_A
+		);
+		return array(
+			'views'    => (int) $row['views'],
+			'visitors' => (int) $row['visitors'],
+		);
+	}
+
+	/**
 	 * Usuarios registrados que pulsaron un elemento concreto.
 	 *
 	 * @param string $label    Texto del elemento.
