@@ -15,7 +15,6 @@
 .wua-legend { display: flex; gap: 16px; font-size: 12px; color: #50575e; margin-top: 4px; }
 .wua-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 .wua-table td { vertical-align: top; }
-.wua-selector { font-size: 11px; word-break: break-all; }
 .wua-tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 3px; background: #e7f0f9; color: #135e96; margin-right: 4px; }
 .wua-tag-click, .wua-tag-custom { background: #fcf0e3; color: #8a4b00; }
 .wua-tag-login, .wua-tag-register { background: #e6f4ea; color: #1e6b33; }
@@ -31,3 +30,6 @@
 .wua-heatmap-frame-wrap { overflow: auto; border: 1px solid #dcdcde; background: #fff; max-width: 100%; }
 .wua-heatmap-frame-wrap iframe { display: block; border: 0; }
 .wua-heatmap-view { min-width: 0; }
+.wua-row-link { cursor: pointer; }
+.wua-row-link:hover td, .wua-row-link:focus td { background: #f0f6fc; }
+.wua-ellipsis { display: inline-block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

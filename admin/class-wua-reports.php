@@ -262,6 +262,60 @@ class WUA_Reports {
 	}
 
 	/**
+	 * Usuarios registrados que pulsaron un elemento concreto.
+	 *
+	 * @param string $label    Texto del elemento.
+	 * @param string $page_url Página.
+	 * @param int    $limit    Límite.
+	 * @param int    $offset   Desplazamiento.
+	 * @return array
+	 */
+	public function click_users( $label, $page_url, $limit = 50, $offset = 0 ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT e.user_id, u.display_name, u.user_email, COUNT(*) AS clicks, MIN(e.created_at) AS first_click, MAX(e.created_at) AS last_click
+				FROM {$this->t['events']} e INNER JOIN {$wpdb->users} u ON u.ID = e.user_id
+				WHERE e.type IN ('click','custom') AND e.label = %s AND e.page_url = %s AND e.created_at >= %s AND e.created_at < %s
+				GROUP BY e.user_id ORDER BY clicks DESC, last_click DESC LIMIT %d OFFSET %d",
+				$label,
+				$page_url,
+				$this->from_utc,
+				$this->to_utc,
+				$limit,
+				$offset
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
+	 * Clics anónimos en un elemento concreto.
+	 *
+	 * @param string $label    Texto del elemento.
+	 * @param string $page_url Página.
+	 * @return array{clicks: int, visitors: int}
+	 */
+	public function click_anonymous( $label, $page_url ) {
+		global $wpdb;
+		$row = $wpdb->get_row(
+			$wpdb->prepare(
+				"SELECT COUNT(*) AS clicks, COUNT(DISTINCT visitor_id) AS visitors FROM {$this->t['events']}
+				WHERE type IN ('click','custom') AND user_id IS NULL AND label = %s AND page_url = %s AND created_at >= %s AND created_at < %s",
+				$label,
+				$page_url,
+				$this->from_utc,
+				$this->to_utc
+			),
+			ARRAY_A
+		);
+		return array(
+			'clicks'   => (int) $row['clicks'],
+			'visitors' => (int) $row['visitors'],
+		);
+	}
+
+	/**
 	 * Usuarios registrados con actividad en el periodo.
 	 *
 	 * @param string $search Búsqueda por nombre o email.

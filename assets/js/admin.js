@@ -270,7 +270,29 @@
 		});
 	}
 
+	// Filas clicables: toda la fila abre su detalle, salvo si se pulsa un enlace dentro.
+	function initRowLinks() {
+		function go(e) {
+			var row = e.target.closest && e.target.closest('tr.wua-row-link');
+			if (!row || e.target.closest('a, button, input, select')) {
+				return;
+			}
+			if (e.type === 'keydown' && e.key !== 'Enter') {
+				return;
+			}
+			var href = row.getAttribute('data-href');
+			if (e.ctrlKey || e.metaKey) {
+				window.open(href, '_blank');
+			} else {
+				window.location.href = href;
+			}
+		}
+		document.addEventListener('click', go);
+		document.addEventListener('keydown', go);
+	}
+
 	function init() {
+		initRowLinks();
 		initCharts();
 		initHeatmap();
 	}
