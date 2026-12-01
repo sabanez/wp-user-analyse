@@ -17,7 +17,7 @@
 defined( 'ABSPATH' ) || exit;
 
 define( 'WUA_VERSION', '0.1.1' );
-define( 'WUA_DB_VERSION', '1' );
+define( 'WUA_DB_VERSION', '2' );
 define( 'WUA_FILE', __FILE__ );
 define( 'WUA_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WUA_URL', plugin_dir_url( __FILE__ ) );

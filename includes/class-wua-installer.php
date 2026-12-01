@@ -35,8 +35,18 @@ class WUA_Installer {
 	 * Actualiza el esquema si cambió la versión.
 	 */
 	public static function maybe_upgrade() {
-		if ( get_option( 'wua_db_version' ) !== WUA_DB_VERSION ) {
-			self::activate();
+		$from = get_option( 'wua_db_version' );
+		if ( $from === WUA_DB_VERSION ) {
+			return;
+		}
+		self::activate();
+
+		// v2 añade sessions.merged. Marca como anónimas las sesiones ya fusionadas
+		// que empezaron antes del alta del usuario (las únicas que se pueden deducir).
+		if ( '1' === $from ) {
+			global $wpdb;
+			$s = self::table( 'sessions' );
+			$wpdb->query( "UPDATE {$s} s INNER JOIN {$wpdb->users} u ON u.ID = s.user_id SET s.merged = 1 WHERE s.started_at < u.user_registered" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
 		}
 	}
 
@@ -113,6 +123,7 @@ class WUA_Installer {
   utm_medium varchar(100) NOT NULL DEFAULT '',
   utm_campaign varchar(150) NOT NULL DEFAULT '',
   device varchar(10) NOT NULL DEFAULT '',
+  merged tinyint(1) unsigned NOT NULL DEFAULT 0,
   synced_at datetime DEFAULT NULL,
   PRIMARY KEY  (id),
   UNIQUE KEY sid (sid),

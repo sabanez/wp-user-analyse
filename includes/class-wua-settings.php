@@ -48,6 +48,8 @@ class WUA_Settings {
 			'excluded_paths'   => '',
 			'respect_dnt'      => 0,
 			'session_timeout'  => 30,
+			'merge_history'    => 1,
+			'merge_window'     => 30,
 			'retention_days'   => 395,
 			'events_retention' => 180,
 			'heatmap_retention' => 90,
@@ -118,7 +120,7 @@ class WUA_Settings {
 		$mode                = isset( $input['consent_mode'] ) ? $input['consent_mode'] : 'auto';
 		$out['consent_mode'] = in_array( $mode, array( 'auto', 'consent_api', 'custom', 'none' ), true ) ? $mode : 'auto';
 
-		foreach ( array( 'track_clicks', 'track_scroll', 'heatmap', 'respect_dnt' ) as $flag ) {
+		foreach ( array( 'track_clicks', 'track_scroll', 'heatmap', 'respect_dnt', 'merge_history' ) as $flag ) {
 			$out[ $flag ] = empty( $input[ $flag ] ) ? 0 : 1;
 		}
 
@@ -134,6 +136,7 @@ class WUA_Settings {
 		$out['excluded_paths'] = self::clean_lines( isset( $input['excluded_paths'] ) ? $input['excluded_paths'] : '' );
 
 		$out['session_timeout']   = self::clamp( $input, 'session_timeout', 5, 240, $d['session_timeout'] );
+		$out['merge_window']      = self::clamp( $input, 'merge_window', 0, 3650, $d['merge_window'] );
 		$out['retention_days']    = self::clamp( $input, 'retention_days', 30, 3650, $d['retention_days'] );
 		$out['events_retention']  = self::clamp( $input, 'events_retention', 7, 3650, $d['events_retention'] );
 		$out['heatmap_retention'] = self::clamp( $input, 'heatmap_retention', 7, 3650, $d['heatmap_retention'] );

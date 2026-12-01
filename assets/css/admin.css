@@ -37,3 +37,4 @@
 .wua-table th.wua-sortable a:hover { color: #2271b1; }
 .wua-table th.wua-sorted a { font-weight: 600; }
 .wua-sort-idle { color: #a7aaad; font-size: 11px; }
+.wua-tag-merged { background: #f0f0f1; color: #50575e; margin-top: 4px; }

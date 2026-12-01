@@ -401,6 +401,19 @@ class WUA_Admin {
 	}
 
 	/**
+	 * Etiqueta para sesiones anónimas atribuidas después al usuario.
+	 *
+	 * @param array $s Fila de sesión.
+	 * @return string
+	 */
+	private static function merged_tag( array $s ) {
+		if ( empty( $s['merged'] ) ) {
+			return '';
+		}
+		return '<br><span class="wua-tag wua-tag-merged" title="' . esc_attr__( 'Visita hecha sin sesión iniciada desde el mismo navegador, antes del alta o del acceso. Se atribuye al usuario por la cookie de visitante.', 'wp-user-analyse' ) . '">' . esc_html__( 'Anónima, previa al acceso', 'wp-user-analyse' ) . '</span>';
+	}
+
+	/**
 	 * Enlace a una página pública.
 	 *
 	 * @param string $path  Ruta.
@@ -773,7 +786,7 @@ class WUA_Admin {
 		$rows     = array();
 		foreach ( $sessions as $s ) {
 			$rows[] = array(
-				'start'  => self::session_link( $s['id'], self::date( $s['started_at'] ) ),
+				'start'  => self::session_link( $s['id'], self::date( $s['started_at'] ) ) . self::merged_tag( $s ),
 				'time'   => self::duration( $s['active_seconds'] ),
 				'pages'  => self::num( $s['pageviews'] ),
 				'clicks' => self::num( $s['clicks'] ),
@@ -859,7 +872,7 @@ class WUA_Admin {
 		$rows = array();
 		foreach ( $data as $s ) {
 			$rows[] = array(
-				'start'  => self::session_link( $s['id'], self::date( $s['started_at'] ) ),
+				'start'  => self::session_link( $s['id'], self::date( $s['started_at'] ) ) . self::merged_tag( $s ),
 				'user'   => self::user_link( $s['user_id'], (string) $s['display_name'], (string) $s['user_email'] ),
 				'time'   => self::duration( $s['active_seconds'] ),
 				'pages'  => self::num( $s['pageviews'] ),
@@ -901,7 +914,7 @@ class WUA_Admin {
 		$s = $d['session'];
 		echo '<div class="wrap wua-wrap"><h1>' . esc_html__( 'Recorrido de la sesión', 'wp-user-analyse' ) . '</h1>';
 		echo '<p><a href="' . esc_url( admin_url( 'admin.php?page=wua-sessions' ) ) . '">&larr; ' . esc_html__( 'Volver a sesiones', 'wp-user-analyse' ) . '</a></p>';
-		echo '<p>' . wp_kses_post( self::user_link( $s['user_id'], (string) $s['display_name'], (string) $s['user_email'] ) ) . '</p>';
+		echo '<p>' . wp_kses_post( self::user_link( $s['user_id'], (string) $s['display_name'], (string) $s['user_email'] ) . self::merged_tag( $s ) ) . '</p>';
 		echo '<p>' . esc_html( self::date( $s['started_at'] ) ) . ' · ' . esc_html( self::duration( $s['active_seconds'] ) ) . ' ' . esc_html__( 'de tiempo activo', 'wp-user-analyse' ) . ' · ' . esc_html( $s['device'] );
 		if ( $s['referrer'] || $s['utm_source'] ) {
 			echo ' · ' . esc_html__( 'Origen:', 'wp-user-analyse' ) . ' ' . esc_html( trim( $s['utm_source'] . ' ' . $s['utm_medium'] . ' ' . $s['utm_campaign'] . ' ' . $s['referrer'] ) );
@@ -1064,6 +1077,8 @@ class WUA_Admin {
 		$this->field_textarea( __( 'Rutas excluidas', 'wp-user-analyse' ), 'excluded_paths', $s, __( 'Una por línea, por prefijo, por ejemplo /mi-cuenta/', 'wp-user-analyse' ) );
 		$this->field_check( __( 'Do Not Track', 'wp-user-analyse' ), 'respect_dnt', $s, __( 'No registrar navegadores con Do Not Track activado', 'wp-user-analyse' ) );
 		$this->field_number( __( 'Fin de sesión por inactividad (minutos)', 'wp-user-analyse' ), 'session_timeout', $s, 5, 240 );
+		$this->field_check( __( 'Historial previo al alta', 'wp-user-analyse' ), 'merge_history', $s, __( 'Atribuir al usuario sus visitas anónimas anteriores desde el mismo navegador', 'wp-user-analyse' ) );
+		$this->field_number( __( 'Ventana del historial previo (días)', 'wp-user-analyse' ), 'merge_window', $s, 0, 3650, __( 'Solo se atribuyen las visitas anónimas de los últimos N días. 0 = sin límite. Nunca se atribuyen si el navegador ya estaba vinculado a otro usuario.', 'wp-user-analyse' ) );
 		$this->field_number( __( 'Retención de sesiones y páginas (días)', 'wp-user-analyse' ), 'retention_days', $s, 30, 3650 );
 		$this->field_number( __( 'Retención de clics y eventos (días)', 'wp-user-analyse' ), 'events_retention', $s, 7, 3650 );
 		$this->field_number( __( 'Retención del mapa de calor (días)', 'wp-user-analyse' ), 'heatmap_retention', $s, 7, 3650 );

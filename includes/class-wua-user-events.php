@@ -65,7 +65,7 @@ class WUA_User_Events {
 		if ( WUA_Util::is_uuid( $vid ) ) {
 			$visitor = WUA_Store::find_visitor( $vid );
 			if ( $visitor ) {
-				WUA_Store::link_visitor_to_user( (int) $visitor->id, $user_id );
+				WUA_Store::link_visitor_to_user( (int) $visitor->id, $user_id, (int) $visitor->user_id );
 				if ( WUA_Util::is_uuid( $sid ) ) {
 					$session = WUA_Store::find_session( $sid );
 					if ( $session && (int) $session->visitor_id !== (int) $visitor->id ) {

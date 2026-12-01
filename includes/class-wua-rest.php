@@ -109,7 +109,7 @@ class WUA_Rest {
 
 		// El visitante acaba de identificarse: su historial anónimo pasa a ser del usuario.
 		if ( $user_id && $visitor->prev_user_id !== $user_id ) {
-			WUA_Store::link_visitor_to_user( (int) $visitor->id, $user_id );
+			WUA_Store::link_visitor_to_user( (int) $visitor->id, $user_id, (int) $visitor->prev_user_id );
 		}
 
 		$session = WUA_Store::upsert_session(
