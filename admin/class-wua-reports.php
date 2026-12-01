@@ -242,16 +242,20 @@ class WUA_Reports {
 	 * @param string $user_type all | anon | registered.
 	 * @param int    $limit     Límite.
 	 * @param int    $offset    Desplazamiento.
+	 * @param string $orderby   clicks | visitors | users.
+	 * @param string $order     asc | desc.
 	 * @return array
 	 */
-	public function top_clicks( $user_type = 'all', $limit = 50, $offset = 0 ) {
+	public function top_clicks( $user_type = 'all', $limit = 50, $offset = 0, $orderby = 'clicks', $order = 'desc' ) {
 		global $wpdb;
+		$orderby = in_array( $orderby, array( 'clicks', 'visitors', 'users' ), true ) ? $orderby : 'clicks';
+		$order   = 'asc' === strtolower( (string) $order ) ? 'ASC' : 'DESC';
 		return $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT label, page_url, MAX(target_url) AS target_url, MAX(selector) AS selector, COUNT(*) AS clicks,
 					COUNT(DISTINCT visitor_id) AS visitors, COUNT(DISTINCT user_id) AS users
 				FROM {$this->t['events']} WHERE type IN ('click','custom') AND created_at >= %s AND created_at < %s" . $this->user_type_sql( $user_type ) . '
-				GROUP BY label, page_url ORDER BY clicks DESC LIMIT %d OFFSET %d',
+				GROUP BY label, page_url ORDER BY ' . $orderby . ' ' . $order . ', clicks DESC, label ASC LIMIT %d OFFSET %d',
 				$this->from_utc,
 				$this->to_utc,
 				$limit,

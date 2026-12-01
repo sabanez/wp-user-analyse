@@ -168,6 +168,20 @@ class WUA_Admin {
 	}
 
 	/**
+	 * Orden pedido en la URL, validado contra una lista blanca.
+	 *
+	 * @param string[] $allowed Valores admitidos de orderby.
+	 * @param string   $default Valor por defecto.
+	 * @return array{0: string, 1: string} [orderby, asc|desc]
+	 */
+	private static function sort_params( array $allowed, $default ) {
+		$by  = self::param( 'orderby', $default );
+		$by  = in_array( $by, $allowed, true ) ? $by : $default;
+		$dir = 'asc' === self::param( 'order' ) ? 'asc' : 'desc';
+		return array( $by, $dir );
+	}
+
+	/**
 	 * URL de la página actual con parámetros cambiados.
 	 *
 	 * @param array $args Parámetros.
@@ -175,7 +189,7 @@ class WUA_Admin {
 	 */
 	private static function url( array $args ) {
 		$keep = array();
-		foreach ( array( 'page', 'from', 'to', 'days', 'type', 'device', 's', 'user', 'label', 'page_url' ) as $k ) {
+		foreach ( array( 'page', 'from', 'to', 'days', 'type', 'device', 's', 'user', 'label', 'page_url', 'orderby', 'order' ) as $k ) {
 			if ( isset( $_GET[ $k ] ) && '' !== $_GET[ $k ] ) {
 				$keep[ $k ] = rawurlencode( (string) wp_unslash( $_GET[ $k ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- se codifica para la URL.
 			}
@@ -198,6 +212,11 @@ class WUA_Admin {
 
 		echo '<form method="get" class="wua-filters">';
 		echo '<input type="hidden" name="page" value="' . esc_attr( $page ) . '">';
+		foreach ( array( 'orderby', 'order' ) as $k ) {
+			if ( '' !== self::param( $k ) ) {
+				echo '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( self::param( $k ) ) . '">';
+			}
+		}
 		echo '<label>' . esc_html__( 'Desde', 'wp-user-analyse' ) . ' <input type="date" name="from" value="' . esc_attr( $r->from ) . '"></label> ';
 		echo '<label>' . esc_html__( 'Hasta', 'wp-user-analyse' ) . ' <input type="date" name="to" value="' . esc_attr( $r->to ) . '"></label> ';
 
@@ -250,8 +269,10 @@ class WUA_Admin {
 						'report' => $options['export'],
 						'from'   => $r->from,
 						'to'     => $r->to,
-						'type'   => self::user_type(),
-						's'      => self::param( 's' ),
+						'type'    => self::user_type(),
+						's'       => self::param( 's' ),
+						'orderby' => self::param( 'orderby' ),
+						'order'   => self::param( 'order' ),
 					),
 					admin_url( 'admin-post.php' )
 				),
@@ -313,12 +334,25 @@ class WUA_Admin {
 	 * @param array    $columns Clave => título.
 	 * @param array    $rows    Filas ya formateadas (HTML seguro por celda). La clave
 	 *                          opcional _href hace clicable toda la fila.
-	 * @param string   $empty   Texto si no hay filas.
+	 * @param string   $empty    Texto si no hay filas.
+	 * @param array    $sortable Columnas ordenables: clave de columna => valor de orderby.
+	 * @param string   $default  Orden por defecto (valor de orderby).
 	 */
-	private function table( array $columns, array $rows, $empty = '' ) {
+	private function table( array $columns, array $rows, $empty = '', array $sortable = array(), $default = '' ) {
+		list( $current, $dir ) = $sortable ? self::sort_params( array_values( $sortable ), $default ) : array( '', '' );
 		echo '<table class="widefat striped wua-table"><thead><tr>';
-		foreach ( $columns as $label ) {
-			echo '<th>' . esc_html( $label ) . '</th>';
+		foreach ( $columns as $key => $label ) {
+			if ( ! isset( $sortable[ $key ] ) ) {
+				echo '<th>' . esc_html( $label ) . '</th>';
+				continue;
+			}
+			$by     = $sortable[ $key ];
+			$active = $by === $current;
+			// Primer clic en una columna: de mayor a menor. Si ya está activa, invierte.
+			$next  = $active && 'desc' === $dir ? 'asc' : 'desc';
+			$arrow = $active ? ( 'desc' === $dir ? ' ▼' : ' ▲' ) : ' <span class="wua-sort-idle">↕</span>';
+			$url   = self::url( array( 'orderby' => $by, 'order' => $next, 'paged' => false ) );
+			echo '<th class="wua-sortable' . ( $active ? ' wua-sorted' : '' ) . '" aria-sort="' . esc_attr( $active ? ( 'desc' === $dir ? 'descending' : 'ascending' ) : 'none' ) . '"><a href="' . esc_url( $url ) . '">' . esc_html( $label ) . wp_kses_post( $arrow ) . '</a></th>';
 		}
 		echo '</tr></thead><tbody>';
 		if ( ! $rows ) {
@@ -530,7 +564,8 @@ class WUA_Admin {
 			)
 		);
 		echo '<p class="description">' . wp_kses_post( __( 'Pulsa en una fila para ver qué usuarios hicieron clic. Para dar un nombre fijo a un botón, añade el atributo <code>data-wua-track="Nombre"</code> en su HTML.', 'wp-user-analyse' ) ) . '</p>';
-		$data = $r->top_clicks( self::user_type(), self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE );
+		list( $orderby, $order ) = self::sort_params( array( 'clicks', 'visitors', 'users' ), 'clicks' );
+		$data = $r->top_clicks( self::user_type(), self::PER_PAGE, ( self::paged() - 1 ) * self::PER_PAGE, $orderby, $order );
 		$rows = array();
 		foreach ( $data as $c ) {
 			$href   = self::click_detail_url( $c['label'], $c['page_url'] );
@@ -551,7 +586,14 @@ class WUA_Admin {
 				'visitors' => __( 'Visitantes', 'wp-user-analyse' ),
 				'users'    => __( 'Usuarios registrados', 'wp-user-analyse' ),
 			),
-			$rows
+			$rows,
+			'',
+			array(
+				'clicks'   => 'clicks',
+				'visitors' => 'visitors',
+				'users'    => 'users',
+			),
+			'clicks'
 		);
 		$this->pagination( count( $data ) );
 		$this->footer();
@@ -572,6 +614,8 @@ class WUA_Admin {
 				'page_url' => rawurlencode( $page_url ),
 				'paged'    => false,
 				'type'     => false,
+				'orderby'  => false,
+				'order'    => false,
 			),
 			self::url( array() )
 		);
@@ -1121,7 +1165,8 @@ class WUA_Admin {
 				$rows = $r->top_pages( $type, $max );
 				break;
 			case 'clicks':
-				$rows = $r->top_clicks( $type, $max );
+				list( $orderby, $order ) = self::sort_params( array( 'clicks', 'visitors', 'users' ), 'clicks' );
+				$rows = $r->top_clicks( $type, $max, 0, $orderby, $order );
 				break;
 			case 'users':
 				$rows = $r->users( self::param( 's' ), $max );

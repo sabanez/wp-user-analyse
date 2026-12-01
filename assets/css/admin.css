@@ -33,3 +33,7 @@
 .wua-row-link { cursor: pointer; }
 .wua-row-link:hover td, .wua-row-link:focus td { background: #f0f6fc; }
 .wua-ellipsis { display: inline-block; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.wua-table th.wua-sortable a { color: inherit; text-decoration: none; display: inline-block; }
+.wua-table th.wua-sortable a:hover { color: #2271b1; }
+.wua-table th.wua-sorted a { font-weight: 600; }
+.wua-sort-idle { color: #a7aaad; font-size: 11px; }
