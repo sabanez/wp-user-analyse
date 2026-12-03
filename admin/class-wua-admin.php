@@ -279,6 +279,21 @@ class WUA_Admin {
 				'wua_export'
 			);
 			echo ' <a class="button" href="' . esc_url( $export ) . '">' . esc_html__( 'Exportar CSV', 'wp-user-analyse' ) . '</a>';
+			foreach ( (array) ( $options['export_extra'] ?? array() ) as $report => $label ) {
+				$extra = wp_nonce_url(
+					add_query_arg(
+						array(
+							'action' => 'wua_export',
+							'report' => $report,
+							'from'   => $r->from,
+							'to'     => $r->to,
+						),
+						admin_url( 'admin-post.php' )
+					),
+					'wua_export'
+				);
+				echo ' <a class="button" href="' . esc_url( $extra ) . '">' . esc_html( $label ) . '</a>';
+			}
 		}
 		echo '</form>';
 	}
@@ -673,8 +688,9 @@ class WUA_Admin {
 			__( 'Clics en botones y enlaces', 'wp-user-analyse' ),
 			$r,
 			array(
-				'with_type' => true,
-				'export'    => 'clicks',
+				'with_type'    => true,
+				'export'       => 'clicks',
+				'export_extra' => array( 'click_users' => __( 'Exportar clics por usuario', 'wp-user-analyse' ) ),
 			)
 		);
 		echo '<p class="description">' . wp_kses_post( __( 'Pulsa en una fila para ver qué usuarios hicieron clic. Para dar un nombre fijo a un botón, añade el atributo <code>data-wua-track="Nombre"</code> en su HTML.', 'wp-user-analyse' ) ) . '</p>';
@@ -1263,6 +1279,34 @@ class WUA_Admin {
 	 * ======================================================= */
 
 	/**
+	 * Filas del CSV de clics por usuario, con cabeceras legibles y fechas en hora local.
+	 *
+	 * @param array $data Filas de la consulta.
+	 * @return array
+	 */
+	private static function click_users_rows( array $data ) {
+		$rows = array();
+		foreach ( $data as $d ) {
+			$rows[] = array(
+				__( 'ID usuario', 'wp-user-analyse' )     => $d['user_id'],
+				__( 'Usuario', 'wp-user-analyse' )        => $d['user_login'],
+				__( 'Nombre', 'wp-user-analyse' )         => (string) $d['first_name'],
+				__( 'Apellidos', 'wp-user-analyse' )      => (string) $d['last_name'],
+				__( 'Nombre visible', 'wp-user-analyse' ) => $d['display_name'],
+				__( 'Email', 'wp-user-analyse' )          => $d['user_email'],
+				__( 'Fecha de alta', 'wp-user-analyse' )  => self::date( $d['user_registered'] ),
+				__( 'Elemento', 'wp-user-analyse' )       => $d['label'],
+				__( 'Página', 'wp-user-analyse' )         => $d['page_url'],
+				__( 'Destino', 'wp-user-analyse' )        => $d['target_url'],
+				__( 'Clics', 'wp-user-analyse' )          => $d['clicks'],
+				__( 'Primer clic', 'wp-user-analyse' )    => self::date( $d['first_click'] ),
+				__( 'Último clic', 'wp-user-analyse' )    => self::date( $d['last_click'] ),
+			);
+		}
+		return $rows;
+	}
+
+	/**
 	 * Descarga un informe en CSV (separador ; y BOM para Excel).
 	 */
 	public function export_csv() {
@@ -1283,6 +1327,9 @@ class WUA_Admin {
 			case 'clicks':
 				list( $orderby, $order ) = self::sort_params( array( 'clicks', 'visitors', 'users' ), 'clicks' );
 				$rows = $r->top_clicks( $type, $max, 0, $orderby, $order );
+				break;
+			case 'click_users':
+				$rows = self::click_users_rows( $r->click_users_export( $max ) );
 				break;
 			case 'users':
 				$rows = $r->users( self::param( 's' ), $max );
