@@ -345,6 +345,36 @@ class WUA_Reports {
 	}
 
 	/**
+	 * Clics por usuario registrado y elemento: una fila por cada pareja
+	 * usuario + botón, con los datos del usuario y del botón en la misma línea.
+	 *
+	 * @param int $limit Límite.
+	 * @return array
+	 */
+	public function click_users_export( $limit = 50000 ) {
+		global $wpdb;
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT e.user_id, u.user_login, u.display_name, u.user_email, u.user_registered,
+					fn.meta_value AS first_name, ln.meta_value AS last_name,
+					e.label, e.page_url, MAX(e.target_url) AS target_url,
+					COUNT(*) AS clicks, MIN(e.created_at) AS first_click, MAX(e.created_at) AS last_click
+				FROM {$this->t['events']} e
+				INNER JOIN {$wpdb->users} u ON u.ID = e.user_id
+				LEFT JOIN {$wpdb->usermeta} fn ON fn.user_id = u.ID AND fn.meta_key = 'first_name'
+				LEFT JOIN {$wpdb->usermeta} ln ON ln.user_id = u.ID AND ln.meta_key = 'last_name'
+				WHERE e.type IN ('click','custom') AND e.created_at >= %s AND e.created_at < %s
+				GROUP BY e.user_id, e.label, e.page_url
+				ORDER BY u.user_email ASC, clicks DESC, e.label ASC LIMIT %d",
+				$this->from_utc,
+				$this->to_utc,
+				$limit
+			),
+			ARRAY_A
+		);
+	}
+
+	/**
 	 * Clics anónimos en un elemento concreto.
 	 *
 	 * @param string $label    Texto del elemento.

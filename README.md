@@ -32,7 +32,7 @@ Menú **Actividad web** en el escritorio, con filtro de fechas en todas las pant
 - **Mapa de calor:** la página real en un iframe con la capa de calor encima, por dispositivo.
 - **Ajustes.**
 
-Las pantallas de Páginas, Clics, Usuarios, Altas y Sesiones se pueden exportar a CSV (separador `;`, compatible con Excel).
+Las pantallas de Páginas, Clics, Usuarios, Altas y Sesiones se pueden exportar a CSV (separador `;`, compatible con Excel). En Clics hay además «Exportar clics por usuario»: una fila por cada usuario registrado y botón que pulsó, con los datos del usuario (nombre, email, alta) y del botón (elemento, página, destino, número de clics, primer y último clic). Los clics anónimos no se incluyen.
 
 ## Consentimiento (RGPD)
 
